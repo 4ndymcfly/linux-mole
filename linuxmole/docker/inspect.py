@@ -12,8 +12,13 @@ from linuxmole.helpers import which, capture
 
 
 def docker_available() -> bool:
-    """Check if Docker is available."""
-    return which("docker") is not None
+    """Check that Docker is installed and that its service answers to this user."""
+    if which("docker") is None:
+        return False
+    try:
+        return bool(capture(docker_cmd(["version", "--format", "{{.Server.Version}}"])))
+    except Exception:
+        return False
 
 
 def docker_cmd(args: List[str]) -> List[str]:
@@ -96,6 +101,14 @@ def docker_system_df() -> str:
     return capture(docker_cmd(["system", "df"]))
 
 
+def docker_disk_usage() -> List[Dict]:
+    """Get docker disk usage, one entry per type (images, containers, volumes, build cache)."""
+    try:
+        return docker_json_lines(["system", "df", "--format", "{{json .}}"])
+    except Exception:
+        return []
+
+
 def docker_builder_df() -> str:
     """Get docker builder disk usage."""
     return capture(docker_cmd(["builder", "du"]))
@@ -136,6 +149,8 @@ def compute_unused_images() -> Tuple[List[Dict], List[Dict]]:
         candidates = set()
         if repotag:
             candidates.add(repotag.lower())
+            if tag == "latest":
+                candidates.add(repo.lower())  # "nginx" means "nginx:latest"
         if img_id:
             candidates.add(img_id.lower())
             # also short id match

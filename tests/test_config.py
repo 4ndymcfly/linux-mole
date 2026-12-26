@@ -9,7 +9,8 @@ import sys
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
+import linuxmole.commands.config_cmd as cfg
+import linuxmole.config as lm
 
 
 class TestConfigPaths:
@@ -17,7 +18,7 @@ class TestConfigPaths:
 
     def test_config_file_path(self, mocker):
         """Test config file path is correct."""
-        mocker.patch("lm.config_dir", return_value=Path("/home/user/.config/linuxmole"))
+        mocker.patch("linuxmole.config.config_dir", return_value=Path("/home/user/.config/linuxmole"))
 
         path = lm.config_file_path()
 
@@ -88,7 +89,7 @@ class TestLoadConfig:
     def test_load_config_file_not_exists(self, temp_config_dir, mocker):
         """Test load_config returns defaults when file doesn't exist."""
         config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
 
         config = lm.load_config()
 
@@ -101,8 +102,8 @@ class TestLoadConfig:
         config_path = temp_config_dir / "config.toml"
         config_path.write_text("[test]\nkey = 'value'\n", encoding="utf-8")
 
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.tomllib", None)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.tomllib", None)
 
         config = lm.load_config()
 
@@ -125,7 +126,7 @@ preserve_recent_days = 14
 """
         config_path.write_text(config_content, encoding="utf-8")
 
-        mocker.patch("lm.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
 
         config = lm.load_config()
 
@@ -139,7 +140,7 @@ preserve_recent_days = 14
         config_path = temp_config_dir / "config.toml"
         config_path.write_text("invalid toml {{{", encoding="utf-8")
 
-        mocker.patch("lm.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
 
         config = lm.load_config()
 
@@ -153,7 +154,7 @@ class TestSaveConfig:
     def test_save_config_creates_directory(self, temp_config_dir, mocker):
         """Test save_config creates config directory if needed."""
         config_path = temp_config_dir / "subdir" / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
 
         config = {"test": {"key": "value"}}
         result = lm.save_config(config)
@@ -164,7 +165,7 @@ class TestSaveConfig:
     def test_save_config_writes_file(self, temp_config_dir, mocker):
         """Test save_config writes config to file."""
         config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.config.config_file_path", return_value=config_path)
 
         config = {
             "section1": {
@@ -187,10 +188,11 @@ class TestSaveConfig:
         assert 'str_val = "test"' in content
         assert '"a", "b", "c"' in content
 
-    def test_save_config_handles_error(self, mocker):
+    def test_save_config_handles_error(self, mocker, tmp_path):
         """Test save_config handles errors gracefully."""
         # Mock config_file_path to return path in non-writable location
-        mocker.patch("lm.config_file_path", return_value=Path("/root/config.toml"))
+        mocker.patch("linuxmole.config.config_file_path", return_value=tmp_path / "file" / "config.toml")
+        (tmp_path / "file").write_text("a file where a folder is needed")
 
         config = {"test": {"key": "value"}}
         result = lm.save_config(config)
@@ -202,123 +204,89 @@ class TestSaveConfig:
 class TestConfigCommand:
     """Tests for config command."""
 
-    def test_config_show_file_not_exists(self, temp_config_dir, mocker):
-        """Test config command when file doesn't exist."""
-        config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.p")
+    def test_config_show_creates_defaults(self, fake_home, capsys):
+        """Without a file yet, it is created and shown, section names included."""
+        cfg.cmd_config(Mock(reset=False, edit=False))
+        assert (fake_home / ".config/linuxmole/config.toml").exists()
+        out = capsys.readouterr().out
+        assert "[whitelist]" in out and "[clean]" in out
 
-        args = Mock()
-        args.reset = False
-        args.edit = False
+    def test_config_reset(self, fake_home, mocker):
+        """Reset puts the defaults back, but only after a yes."""
+        path = fake_home / ".config/linuxmole/config.toml"
+        path.parent.mkdir(parents=True)
+        path.write_text("[mine]\nkey = 1\n")
 
-        lm.cmd_config(args)
+        mocker.patch("linuxmole.commands.config_cmd.confirm", return_value=False)
+        cfg.cmd_config(Mock(reset=True, edit=False))
+        assert "[mine]" in path.read_text()
 
-        # Should show warning
-        lm.line_warn.assert_called()
-        assert any("doesn't exist" in str(call) for call in lm.line_warn.call_args_list)
-
-    def test_config_reset(self, temp_config_dir, mocker):
-        """Test config --reset."""
-        config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.confirm", return_value=True)
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.p")
-
-        args = Mock()
-        args.reset = True
-        args.edit = False
-
-        lm.cmd_config(args)
-
-        # Should save default config
-        assert config_path.exists()
-        content = config_path.read_text()
-        assert "[whitelist]" in content
-
-    def test_config_reset_cancelled(self, temp_config_dir, mocker):
-        """Test config --reset when user cancels."""
-        config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.confirm", return_value=False)
-        mocker.patch("lm.p")
-
-        args = Mock()
-        args.reset = True
-        args.edit = False
-
-        lm.cmd_config(args)
-
-        # Should not create file
-        assert not config_path.exists()
+        mocker.patch("linuxmole.commands.config_cmd.confirm", return_value=True)
+        cfg.cmd_config(Mock(reset=True, edit=False))
+        assert "[whitelist]" in path.read_text() and "[mine]" not in path.read_text()
 
     def test_config_edit_no_editor(self, temp_config_dir, mocker):
         """Test config --edit without $EDITOR set."""
         config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.p")
-        mocker.patch.dict("os.environ", {}, clear=True)
+        mocker.patch("linuxmole.commands.config_cmd.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.commands.config_cmd.section")
+        mocker.patch("linuxmole.commands.config_cmd.line_warn")
+        mocker.patch("linuxmole.commands.config_cmd.p")
+        mocker.patch("linuxmole.helpers.get_editor", return_value=None)
 
         args = Mock()
         args.reset = False
         args.edit = True
 
-        lm.cmd_config(args)
+        cfg.cmd_config(args)
 
         # Should show warning
-        lm.line_warn.assert_called()
-        assert any("EDITOR" in str(call) for call in lm.line_warn.call_args_list)
+        cfg.line_warn.assert_called()
+        assert any("No text editor" in str(call) for call in cfg.line_warn.call_args_list)
 
     def test_config_edit_with_editor(self, temp_config_dir, mocker):
         """Test config --edit with $EDITOR set."""
         config_path = temp_config_dir / "config.toml"
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.run")
-        mocker.patch.dict("os.environ", {"EDITOR": "nano"})
+        mocker.patch("linuxmole.commands.config_cmd.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.commands.config_cmd.section")
+        mocker.patch("linuxmole.commands.config_cmd.run")
+        mocker.patch("linuxmole.helpers.get_editor", return_value="nano")
 
         # Config file doesn't exist, should be created
-        mock_save = mocker.patch("lm.save_config")
-        mocker.patch("lm.default_config", return_value={})
+        mock_save = mocker.patch("linuxmole.commands.config_cmd.save_config")
+        mocker.patch("linuxmole.commands.config_cmd.default_config", return_value={})
 
         args = Mock()
         args.reset = False
         args.edit = True
 
-        lm.cmd_config(args)
+        cfg.cmd_config(args)
 
         # Should create default config first
         mock_save.assert_called_once()
         # Should run editor
-        lm.run.assert_called_once()
+        cfg.run.assert_called_once()
 
     def test_config_show_with_valid_config(self, temp_config_dir, mocker):
         """Test config command shows configuration."""
         config_path = temp_config_dir / "config.toml"
         config_path.write_text("[test]\nkey = 'value'\n", encoding="utf-8")
 
-        mocker.patch("lm.config_file_path", return_value=config_path)
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
+        mocker.patch("linuxmole.commands.config_cmd.config_file_path", return_value=config_path)
+        mocker.patch("linuxmole.commands.config_cmd.section")
+        mocker.patch("linuxmole.commands.config_cmd.p")
 
         # Mock load_config to return simple config
-        mocker.patch("lm.load_config", return_value={"test": {"key": "value"}})
+        mocker.patch("linuxmole.commands.config_cmd.load_config", return_value={"test": {"key": "value"}})
 
         args = Mock()
         args.reset = False
         args.edit = False
 
-        lm.cmd_config(args)
+        cfg.cmd_config(args)
 
         # Should display config
-        lm.p.assert_called()
+        cfg.p.assert_called()
         # Check that section name was printed
-        calls_str = " ".join(str(call) for call in lm.p.call_args_list)
+        calls_str = " ".join(str(call) for call in cfg.p.call_args_list)
         assert "test" in calls_str.lower()

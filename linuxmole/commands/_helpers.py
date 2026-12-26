@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from linuxmole.constants import RICH, console
-from linuxmole.output import table, p
+from linuxmole.output import table, p, line_do, line_ok
 from linuxmole.helpers import format_size
 from linuxmole.system.metrics import disk_usage_bytes
 
@@ -40,32 +40,24 @@ def add_summary(
 
 
 def render_summary(items: List[Dict]) -> None:
-    """Render summary table of cleanup items."""
+    """Render the cleanup summary: what goes, how much it takes and how risky it is."""
     rows = []
     for it in items:
+        if not it["count"] and it["count_display"] is None:
+            continue  # nothing to clean there
         count = it["count_display"] if it["count_display"] is not None else str(it["count"])
-        size_str = format_size(it["bytes"], it.get("unknown", False))
-        if it["note"]:
-            size_str = f"{size_str} ({it['note']})"
-        if RICH and console is not None:
-            rows.append([it["label"], count, Text(size_str, style="green")])
-        else:
-            rows.append([it["label"], count, size_str])
-    table("Summary", ["Item", "Count", "Estimated space"], rows)
-
-
-def render_risks(items: List[Dict]) -> None:
-    """Render risk level table."""
-    rows = []
-    for it in items:
+        size_str = "-" if it["bytes"] is None else format_size(it["bytes"], it.get("unknown", False))
         risk = it.get("risk", "low")
-        label = it["label"]
+        name = {"low": "low", "med": "medium", "high": "high"}.get(risk, risk)
         if RICH and console is not None:
-            style = {"low": "green", "med": "yellow", "high": "red"}.get(risk, "white")
-            rows.append([label, Text(risk.upper(), style=style)])
+            style = {"low": "green", "med": "yellow", "high": "bold red"}.get(risk, "white")
+            rows.append([it["label"], count, Text(size_str, style="dim" if it["bytes"] is None else "bold"), Text("● " + name, style=style)])
         else:
-            rows.append([label, risk.upper()])
-    table("Risk levels", ["Item", "Risk"], rows)
+            rows.append([it["label"], count, size_str, name])
+    if not rows:
+        line_ok("Nothing to clean")
+        return
+    table("", ["Item", "Count", "Size", "Risk"], rows)
 
 
 def summary_totals(items: List[Dict]) -> Tuple[int, bool, int, int]:
@@ -109,51 +101,22 @@ def print_final_summary(
     space_before: Optional[int] = None,
 ) -> None:
     """Print final summary after cleanup operation."""
-    p("\n" + "=" * 70)
-    if dry_run:
-        p("Dry run complete - no changes made")
-    else:
-        p("Operation completed")
-
-    # Calculate real space freed if we have before/after measurements
+    p("")
     disk_b = disk_usage_bytes("/")
-    real_freed = None
+    freed = None
     if not dry_run and space_before is not None and disk_b:
-        _, _, avail_after = disk_b
-        real_freed = avail_after - space_before
+        freed = disk_b[2] - space_before
 
-    # Show estimated or real space freed
     if dry_run:
-        label = "Estimated space to free"
-        value = format_size(total_bytes, unknown)
+        line_ok("Dry run complete: nothing was changed")
+        line_do(f"Could free up to {format_size(total_bytes, unknown)}")
+    elif freed is not None and freed > 0:
+        line_ok(f"Done: {format_size(freed)} freed")
     else:
-        if real_freed is not None and real_freed > 0:
-            label = "Space freed"
-            value = format_size(real_freed, False)
-        else:
-            label = "Estimated space freed"
-            value = format_size(total_bytes, unknown)
-
-    if RICH and console is not None:
-        line = Text(f"{label}: ")
-        line.append(value, style="green")
-        line.append(f" | Items: {items} | Categories: {categories}")
-        console.print(line)
-    else:
-        p(f"{label}: {value} | Items: {items} | Categories: {categories}")
-
-    # Show current free space
+        line_ok(f"Done")
     if disk_b:
-        _, _, avail = disk_b
-        if RICH and console is not None:
-            line = Text("Free space now: ")
-            line.append(format_size(avail), style="green")
-            console.print(line)
-        else:
-            p(f"Free space now: {format_size(avail)}")
-
+        line_do(f"Free space now: {format_size(disk_b[2])}")
     if log_path:
-        p(f"Detailed file list: {log_path}")
+        line_do(f"Detailed list: {log_path}")
     if dry_run:
-        p("Run without --dry-run to apply these changes")
-    p("=" * 70)
+        line_do("Run it without --dry-run to apply the changes")

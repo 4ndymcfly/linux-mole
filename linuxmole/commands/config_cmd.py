@@ -16,7 +16,6 @@ except ImportError:
     except ImportError:
         tomllib = None
 
-from linuxmole.constants import RICH
 from linuxmole.logging_setup import logger
 from linuxmole.output import section, p, line_ok, line_warn
 from linuxmole.helpers import confirm, run
@@ -79,7 +78,7 @@ def cmd_config(args: argparse.Namespace) -> None:
     # Display configuration
     p("")
     for section_name, section_values in config.items():
-        p(f"[bold cyan][{section_name}][/bold cyan]" if RICH else f"[{section_name}]")
+        p(f"[{section_name}]")
         for key, value in section_values.items():
             if isinstance(value, list):
                 p(f"  {key} = [")

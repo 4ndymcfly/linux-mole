@@ -42,7 +42,7 @@ from linuxmole.docker.inspect import (
     docker_volumes_dangling,
     docker_volume_mountpoints,
     docker_system_df,
-    docker_builder_df,
+    docker_disk_usage,
     compute_unused_images,
     cap_containers,
     cap_networks,
@@ -54,69 +54,52 @@ from linuxmole.docker.logs import (
     docker_container_log_paths,
     stat_logs,
     total_logs_size,
-    list_all_logs,
     truncate_file,
 )
 from linuxmole.docker.formatting import (
     sum_image_sizes,
     sum_container_sizes,
     parse_journal_usage_bytes,
+    parse_size_to_bytes,
 )
 from linuxmole.commands._helpers import (
     add_summary,
     render_summary,
-    render_risks,
     summary_totals,
     write_detail_list,
     print_final_summary,
 )
 
 
+DOCKER_FLAGS = ("containers", "networks", "volumes", "builder", "builder_all", "system_prune", "truncate_logs_mb")
+SYSTEM_FLAGS = ("journal", "tmpfiles", "apt", "logs", "kernels", "pip_cache", "npm_cache", "cargo_cache",
+                "go_cache", "snap", "flatpak", "logrotate")
+
+
+def docker_selected(args: argparse.Namespace) -> bool:
+    """Whether any Docker cleanup was asked for explicitly."""
+    return any(getattr(args, f, None) for f in DOCKER_FLAGS) or getattr(args, "images", "off") != "off"
+
+
+def system_selected(args: argparse.Namespace) -> bool:
+    """Whether any system cleanup was asked for explicitly."""
+    return any(getattr(args, f, None) for f in SYSTEM_FLAGS)
+
+
 def apply_default_clean_flags(args: argparse.Namespace, mode: str) -> None:
-    """Apply default clean flags when no specific flags are provided."""
-    # Check docker flags only if they exist (docker mode)
-    docker_none = not any([
-        getattr(args, 'containers', False),
-        getattr(args, 'networks', False),
-        getattr(args, 'volumes', False),
-        getattr(args, 'builder', False),
-        getattr(args, 'system_prune', False),
-        getattr(args, 'truncate_logs_mb', None)
-    ]) and getattr(args, 'images', 'off') == "off"
-
-    # Check system flags only if they exist (system mode)
-    system_none = not any([
-        getattr(args, 'journal', False),
-        getattr(args, 'tmpfiles', False),
-        getattr(args, 'apt', False),
-        getattr(args, 'logs', False),
-        getattr(args, 'pip_cache', False),
-        getattr(args, 'npm_cache', False),
-        getattr(args, 'cargo_cache', False),
-        getattr(args, 'go_cache', False),
-        getattr(args, 'snap', False),
-        getattr(args, 'flatpak', False),
-        getattr(args, 'logrotate', False)
-    ])
-
-    if mode in ("all", "docker") and docker_none:
+    """Choose the default cleanup, only when nothing was asked for explicitly."""
+    if mode == "all" and (docker_selected(args) or system_selected(args)):
+        return
+    if mode in ("all", "docker") and not docker_selected(args):
         args.containers = True
         args.networks = True
         args.images = "dangling"
         args.builder = True
 
-    if mode in ("all", "system") and system_none:
-        args.journal = True
-        args.tmpfiles = True
-        args.apt = True
-        args.logs = True
-        args.kernels = False
-        args.pip_cache = True
-        args.npm_cache = True
-        args.cargo_cache = True
-        args.go_cache = True
-        args.snap = True
-        args.flatpak = True
+    if mode in ("all", "system") and not system_selected(args):
+        for flag in ("journal", "tmpfiles", "apt", "logs", "pip_cache", "npm_cache", "cargo_cache",
+                     "go_cache", "snap", "flatpak"):
+            setattr(args, flag, True)
 
 
 def cmd_docker_clean(args: argparse.Namespace) -> None:
@@ -146,7 +129,7 @@ def cmd_docker_clean(args: argparse.Namespace) -> None:
 
     section("Docker clean")
     if args.dry_run:
-        line_do("Dry Run Mode - Preview only, no deletions")
+        line_ok("Dry run: preview only, nothing will be deleted")
 
     if (args.truncate_logs_mb is not None and not is_root() and
         docker_logs_dir_exists() and not can_read_docker_logs()):
@@ -363,19 +346,17 @@ def cmd_docker_clean(args: argparse.Namespace) -> None:
                 line_ok("Nothing to clean")
 
     if args.builder:
-        line_do("Builder cache: inspection available via docker builder du")
-        add_summary(summary_items, "Builder cache", 0, None, risk="low")
-        with scan_status("Scanning Docker builder du..."):
-            try:
-                out = docker_builder_df()
-            except Exception:
-                out = ""
-        if out:
-            p(out)
+        with scan_status("Scanning build cache..."):
+            cache = next((d for d in docker_disk_usage() if d.get("Type") == "Build Cache"), {})
+        count = int(cache.get("TotalCount") or 0)
+        # Docker writes "1.2GB" or "1.2GB (80%)"
+        size_b = parse_size_to_bytes((cache.get("Reclaimable") or "").split(" ")[0])
+        line_do(f"Build cache: {count} entries ({format_size(size_b)} reclaimable)")
+        add_summary(summary_items, "Build cache", count, size_b, risk="low")
 
     if args.system_prune:
         line_do("Docker system prune: inspection available via docker system df")
-        add_summary(summary_items, "Docker system prune", 0, None, risk="high")
+        add_summary(summary_items, "Docker system prune", 0, None, count_display="?", risk="high")
         with scan_status("Scanning Docker system df..."):
             try:
                 out = docker_system_df()
@@ -411,37 +392,13 @@ def cmd_docker_clean(args: argparse.Namespace) -> None:
             add_summary(summary_items, "Docker logs (json-file)", 0, 0, risk="med")
     else:
         if can_read_docker_logs():
-            with scan_status("Scanning Docker logs..."):
-                logs = stat_logs(top_n=20)
-            if logs:
-                rows = [[cid[:12], human_bytes(sz), str(lp)] for (cid, lp, sz) in logs]
-                table("Current logs (top 20)", ["Container", "Size", "Path"], rows)
             total_b, total_count = total_logs_size()
-            add_summary(
-                summary_items,
-                "Docker logs (json-file)",
-                total_count,
-                total_b,
-                risk="med"
-            )
-            for _, lp, sz in list_all_logs():
-                detail_lines.append(f"log\t{lp}\t{sz}")
-        else:
-            line_warn("No permissions to read Docker logs")
-            add_summary(
-                summary_items,
-                "Docker logs (json-file)",
-                0,
-                None,
-                count_display="-",
-                risk="med"
-            )
+            if total_b:
+                line_do(f"Container logs: {format_size(total_b)} in {total_count} files, left as they are (see --truncate-logs-mb)")
 
     if summary_items:
         section("Summary")
         render_summary(summary_items)
-        section("Risk levels")
-        render_risks(summary_items)
     else:
         line_warn("Summary: no actions selected.")
 
@@ -506,7 +463,7 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
 
     section("Clean system")
     if args.dry_run:
-        line_do("Dry Run Mode - Preview only, no deletions")
+        line_ok("Dry run: preview only, nothing will be deleted")
 
     if (args.journal or args.tmpfiles or args.apt) and not is_root():
         maybe_reexec_with_sudo("Root permissions are required for clean system.")
@@ -565,9 +522,9 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
         actions.append(Action("Clean cargo cache", ["true"], root=True))
     if args.go_cache:
         actions.append(Action("Clean Go module cache", ["true"], root=True))
-    if args.snap:
+    if args.snap and which("snap"):
         actions.append(Action("Clean old snap revisions", ["true"], root=True))
-    if args.flatpak:
+    if args.flatpak and which("flatpak"):
         actions.append(Action("Clean unused flatpak runtimes", ["true"], root=True))
     if args.logrotate:
         actions.append(Action(
@@ -648,8 +605,7 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
         size_b = kernel_pkg_size_bytes(candidates)
         add_summary(summary_items, "Old kernels", len(candidates), size_b, risk="high")
         if candidates:
-            rows = [[pkg, "", ""] for pkg in candidates[:20]]
-            table("Kernel packages to remove (top 20)", ["Package", "Version", "Note"], rows)
+            table("Kernel packages to remove (top 20)", ["Package"], [[pkg] for pkg in candidates[:20]])
             line_do(f"Old kernels: {len(candidates)} ({format_size(size_b)})")
             for pkg in candidates:
                 detail_lines.append(f"kernel\t{pkg}")
@@ -681,18 +637,17 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
     _cache_preview("cargo git", Path("~/.cargo/git").expanduser(), args.cargo_cache)
     _cache_preview("go module cache", Path("~/go/pkg/mod").expanduser(), args.go_cache)
 
-    if args.snap:
+    if args.snap and which("snap"):
         with scan_status("Scanning snap revisions..."):
             candidates = []
-            if which("snap"):
-                try:
-                    out = capture(["snap", "list", "--all"])
-                    for line in out.splitlines()[1:]:
-                        parts = line.split()
-                        if len(parts) >= 6 and parts[5] == "disabled":
-                            candidates.append((parts[0], parts[2]))
-                except Exception:
-                    candidates = []
+            try:
+                out = capture(["snap", "list", "--all"])
+                for line in out.splitlines()[1:]:
+                    parts = line.split()
+                    if len(parts) >= 6 and parts[5] == "disabled":
+                        candidates.append((parts[0], parts[2]))
+            except Exception:
+                candidates = []
         add_summary(summary_items, "snap revisions", len(candidates), None, risk="med")
         if candidates:
             rows = [[n, r] for n, r in candidates[:20]]
@@ -700,15 +655,13 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
         else:
             line_ok("No old snap revisions")
 
-    if args.flatpak:
+    if args.flatpak and which("flatpak"):
         line_do("Flatpak: will run flatpak uninstall --unused")
-        add_summary(summary_items, "flatpak unused", 0, None, risk="med")
+        add_summary(summary_items, "flatpak unused", 0, None, count_display="?", risk="med")
 
     if summary_items:
         section("Summary")
         render_summary(summary_items)
-        section("Risk levels")
-        render_risks(summary_items)
     else:
         line_warn("Summary: no actions selected.")
 
@@ -782,6 +735,7 @@ def cmd_clean_system(args: argparse.Namespace) -> None:
 def cmd_clean_all(args: argparse.Namespace) -> None:
     """Clean all: system + docker."""
     apply_default_clean_flags(args, "all")
-    line_do("Full clean: system + docker")
-    cmd_clean_system(args)
-    cmd_docker_clean(args)
+    if system_selected(args):
+        cmd_clean_system(args)
+    if docker_selected(args):
+        cmd_docker_clean(args)

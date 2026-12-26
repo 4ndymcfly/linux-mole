@@ -86,6 +86,7 @@ def get_package_config_paths(package: str) -> List[str]:
 
 def cmd_uninstall_app(args: argparse.Namespace) -> None:
     """Uninstall applications with all associated files."""
+    dry_run = getattr(args, "dry_run", False)
     section("Uninstall Application")
 
     # Handle special flags
@@ -108,7 +109,7 @@ def cmd_uninstall_app(args: argparse.Namespace) -> None:
                 table("Orphaned Packages (safe to remove)", ["Package"], [[pkg] for pkg in orphans[:50]])
                 p(f"\nTotal: {len(orphans)} packages")
                 p("\nThese packages were installed as dependencies but are no longer needed.")
-                p("To remove: lm uninstall (option 3: Run autoremove)")
+                p("To remove: lm uninstall --autoremove")
             else:
                 line_ok("No orphaned packages found")
         except Exception as e:
@@ -119,22 +120,22 @@ def cmd_uninstall_app(args: argparse.Namespace) -> None:
         if not which("apt"):
             line_warn("APT not available. --autoremove requires APT.")
             return
-        if not is_root():
+        if not is_root() and not dry_run:
             maybe_reexec_with_sudo("Root permissions required for apt autoremove.")
         p("Running apt autoremove...")
-        run(["apt", "autoremove", "-y"], dry_run=args.dry_run, check=False)
-        line_ok("Autoremove completed")
+        run(["apt", "autoremove", "-y"], dry_run=dry_run, check=False)
+        line_ok("Dry run: nothing was changed" if dry_run else "Autoremove completed")
         return
 
     if args.broken:
         if not which("apt"):
             line_warn("APT not available. --broken requires APT.")
             return
-        if not is_root():
+        if not is_root() and not dry_run:
             maybe_reexec_with_sudo("Root permissions required to fix broken packages.")
         p("Fixing broken packages...")
-        run(["apt", "--fix-broken", "install", "-y"], dry_run=args.dry_run, check=False)
-        line_ok("Fix completed")
+        run(["apt", "--fix-broken", "install", "-y"], dry_run=dry_run, check=False)
+        line_ok("Dry run: nothing was changed" if dry_run else "Fix completed")
         return
 
     # Require package name
@@ -252,17 +253,17 @@ def cmd_uninstall_app(args: argparse.Namespace) -> None:
     p("")
 
     # Confirm and execute
-    if not confirm(f"Uninstall '{package}'?", args.yes):
+    if not dry_run and not confirm(f"Uninstall '{package}'?", args.yes):
         p("Cancelled.")
         return
 
     # Check root permissions if needed
     needs_root = any(a.root for a in actions)
-    if needs_root and not is_root():
+    if needs_root and not is_root() and not dry_run:
         maybe_reexec_with_sudo(f"Root permissions required to uninstall {package}.")
 
     # Execute actions
-    exec_actions(actions, dry_run=args.dry_run)
+    exec_actions(actions, dry_run=dry_run)
 
     p("")
-    line_ok(f"Package '{package}' uninstalled successfully")
+    line_ok("Dry run: nothing was changed" if dry_run else f"Finished uninstalling '{package}'")

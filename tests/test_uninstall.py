@@ -9,7 +9,7 @@ import sys
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
+import linuxmole.commands.uninstall as lm
 
 
 class TestPackageDetection:
@@ -34,7 +34,7 @@ class TestPackageDetection:
 
     def test_is_snap_package_found(self, mock_subprocess, mocker):
         """Test Snap package detection when package exists."""
-        mocker.patch("lm.which", return_value="/usr/bin/snap")
+        mocker.patch("linuxmole.commands.uninstall.which", return_value="/usr/bin/snap")
         mock_subprocess["check_output"].return_value = "firefox  1.0\nspotify  2.0\n"
 
         result = lm.is_snap_package("firefox")
@@ -43,7 +43,7 @@ class TestPackageDetection:
 
     def test_is_snap_package_not_available(self, mocker):
         """Test Snap package detection when snap is not available."""
-        mocker.patch("lm.which", return_value=None)
+        mocker.patch("linuxmole.commands.uninstall.which", return_value=None)
 
         result = lm.is_snap_package("firefox")
 
@@ -51,7 +51,7 @@ class TestPackageDetection:
 
     def test_is_flatpak_package_found(self, mock_subprocess, mocker):
         """Test Flatpak package detection when package exists."""
-        mocker.patch("lm.which", return_value="/usr/bin/flatpak")
+        mocker.patch("linuxmole.commands.uninstall.which", return_value="/usr/bin/flatpak")
         mock_subprocess["check_output"].return_value = "org.mozilla.firefox\norg.gimp.GIMP\n"
 
         result = lm.is_flatpak_package("org.mozilla.firefox")
@@ -60,7 +60,7 @@ class TestPackageDetection:
 
     def test_is_flatpak_package_not_available(self, mocker):
         """Test Flatpak package detection when flatpak is not available."""
-        mocker.patch("lm.which", return_value=None)
+        mocker.patch("linuxmole.commands.uninstall.which", return_value=None)
 
         result = lm.is_flatpak_package("org.mozilla.firefox")
 
@@ -73,7 +73,7 @@ class TestConfigPaths:
     def test_get_package_config_paths(self, tmp_path, mocker):
         """Test getting config paths for a package."""
         # Mock home directory
-        mocker.patch("lm.Path.home", return_value=tmp_path)
+        mocker.patch("linuxmole.commands.uninstall.Path.home", return_value=tmp_path)
 
         # Create some config directories
         config_dir = tmp_path / ".config" / "testapp"
@@ -92,7 +92,7 @@ class TestConfigPaths:
 
     def test_get_package_config_paths_empty(self, tmp_path, mocker):
         """Test getting config paths when none exist."""
-        mocker.patch("lm.Path.home", return_value=tmp_path)
+        mocker.patch("linuxmole.commands.uninstall.Path.home", return_value=tmp_path)
 
         paths = lm.get_package_config_paths("nonexistent")
 
@@ -104,8 +104,8 @@ class TestUninstallCommand:
 
     def test_uninstall_no_package(self, capsys, mocker):
         """Test uninstall without package name."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.line_warn")
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.line_warn")
 
         args = Mock()
         args.package = None
@@ -119,12 +119,12 @@ class TestUninstallCommand:
 
     def test_uninstall_list_orphans(self, mock_subprocess, mocker):
         """Test listing orphaned packages."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.which", return_value="/usr/bin/apt")
-        mocker.patch("lm.table")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_ok")
-        mock_subprocess["check_output"].return_value = "pkg1\npkg2\npkg3\n"
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.which", return_value="/usr/bin/apt")
+        mocker.patch("linuxmole.commands.uninstall.table")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.line_ok")
+        mock_subprocess["check_output"].return_value = "Remv pkg1 [1.0]\nRemv pkg2 [2.0]\n"
 
         args = Mock()
         args.list_orphans = True
@@ -137,20 +137,20 @@ class TestUninstallCommand:
 
     def test_uninstall_apt_package(self, mock_subprocess, mocker):
         """Test uninstalling an APT package."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.is_apt_package", return_value=True)
-        mocker.patch("lm.is_snap_package", return_value=False)
-        mocker.patch("lm.is_flatpak_package", return_value=False)
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=[])
-        mocker.patch("lm.is_whitelisted", return_value=False)
-        mocker.patch("lm.show_plan")
-        mocker.patch("lm.confirm", return_value=True)
-        mocker.patch("lm.is_root", return_value=True)
-        mocker.patch("lm.exec_actions")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.get_package_config_paths", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.is_apt_package", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.is_snap_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.is_flatpak_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.ensure_config_files")
+        mocker.patch("linuxmole.commands.uninstall.load_whitelist", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.is_whitelisted", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.show_plan")
+        mocker.patch("linuxmole.commands.uninstall.confirm", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.is_root", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.exec_actions")
+        mocker.patch("linuxmole.commands.uninstall.line_ok")
+        mocker.patch("linuxmole.commands.uninstall.get_package_config_paths", return_value=[])
 
         args = Mock()
         args.package = "vim"
@@ -168,20 +168,20 @@ class TestUninstallCommand:
 
     def test_uninstall_snap_package(self, mock_subprocess, mocker):
         """Test uninstalling a Snap package."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.is_apt_package", return_value=False)
-        mocker.patch("lm.is_snap_package", return_value=True)
-        mocker.patch("lm.is_flatpak_package", return_value=False)
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=[])
-        mocker.patch("lm.is_whitelisted", return_value=False)
-        mocker.patch("lm.show_plan")
-        mocker.patch("lm.confirm", return_value=True)
-        mocker.patch("lm.is_root", return_value=True)
-        mocker.patch("lm.exec_actions")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.Path.exists", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.is_apt_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.is_snap_package", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.is_flatpak_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.ensure_config_files")
+        mocker.patch("linuxmole.commands.uninstall.load_whitelist", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.is_whitelisted", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.show_plan")
+        mocker.patch("linuxmole.commands.uninstall.confirm", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.is_root", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.exec_actions")
+        mocker.patch("linuxmole.commands.uninstall.line_ok")
+        mocker.patch("linuxmole.commands.uninstall.Path.exists", return_value=False)
 
         args = Mock()
         args.package = "spotify"
@@ -198,12 +198,12 @@ class TestUninstallCommand:
 
     def test_uninstall_package_not_found(self, mocker):
         """Test uninstalling a package that doesn't exist."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.is_apt_package", return_value=False)
-        mocker.patch("lm.is_snap_package", return_value=False)
-        mocker.patch("lm.is_flatpak_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.line_warn")
+        mocker.patch("linuxmole.commands.uninstall.is_apt_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.is_snap_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.is_flatpak_package", return_value=False)
 
         args = Mock()
         args.package = "nonexistent"
@@ -217,14 +217,14 @@ class TestUninstallCommand:
 
     def test_uninstall_whitelisted_package(self, mocker):
         """Test uninstalling a whitelisted package."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.is_apt_package", return_value=True)
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=["/uninstall/vim"])
-        mocker.patch("lm.is_whitelisted", return_value=True)
-        mocker.patch("lm.get_package_config_paths", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.line_warn")
+        mocker.patch("linuxmole.commands.uninstall.is_apt_package", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.ensure_config_files")
+        mocker.patch("linuxmole.commands.uninstall.load_whitelist", return_value=["/uninstall/vim"])
+        mocker.patch("linuxmole.commands.uninstall.is_whitelisted", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.get_package_config_paths", return_value=[])
 
         args = Mock()
         args.package = "vim"
@@ -239,17 +239,17 @@ class TestUninstallCommand:
 
     def test_uninstall_cancelled(self, mocker):
         """Test uninstalling when user cancels."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.is_apt_package", return_value=True)
-        mocker.patch("lm.is_snap_package", return_value=False)
-        mocker.patch("lm.is_flatpak_package", return_value=False)
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=[])
-        mocker.patch("lm.is_whitelisted", return_value=False)
-        mocker.patch("lm.show_plan")
-        mocker.patch("lm.confirm", return_value=False)
-        mocker.patch("lm.get_package_config_paths", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.section")
+        mocker.patch("linuxmole.commands.uninstall.p")
+        mocker.patch("linuxmole.commands.uninstall.is_apt_package", return_value=True)
+        mocker.patch("linuxmole.commands.uninstall.is_snap_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.is_flatpak_package", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.ensure_config_files")
+        mocker.patch("linuxmole.commands.uninstall.load_whitelist", return_value=[])
+        mocker.patch("linuxmole.commands.uninstall.is_whitelisted", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.show_plan")
+        mocker.patch("linuxmole.commands.uninstall.confirm", return_value=False)
+        mocker.patch("linuxmole.commands.uninstall.get_package_config_paths", return_value=[])
 
         args = Mock()
         args.package = "vim"

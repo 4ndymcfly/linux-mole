@@ -10,19 +10,14 @@ from unittest.mock import Mock, MagicMock
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
 
-
-@pytest.fixture
-def mock_console():
-    """Mock rich console."""
-    if lm.RICH:
-        original_console = lm.console
-        lm.console = Mock()
-        yield lm.console
-        lm.console = original_console
-    else:
-        yield None
+@pytest.fixture(autouse=True)
+def fake_home(tmp_path, monkeypatch):
+    """No test reads or writes the real settings."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    return home
 
 
 @pytest.fixture

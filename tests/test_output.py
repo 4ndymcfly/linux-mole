@@ -8,7 +8,7 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
+import linuxmole as lm
 
 
 class TestPrintFunctions:
@@ -70,14 +70,14 @@ class TestWhitelistFunctions:
 
     def test_load_whitelist_empty(self, temp_config_dir, mocker):
         """Test loading empty whitelist."""
-        mocker.patch("lm.config_dir", return_value=temp_config_dir)
+        mocker.patch("linuxmole.config.config_dir", return_value=temp_config_dir)
         whitelist = lm.load_whitelist()
         assert isinstance(whitelist, list)
         # May be empty or have default entries
 
     def test_load_whitelist_with_patterns(self, temp_config_dir, mocker):
         """Test loading whitelist with patterns."""
-        mocker.patch("lm.config_dir", return_value=temp_config_dir)
+        mocker.patch("linuxmole.config.config_dir", return_value=temp_config_dir)
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("*.log\n*.txt\n")
 

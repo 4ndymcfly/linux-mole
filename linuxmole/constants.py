@@ -8,15 +8,16 @@ from __future__ import annotations
 import re
 
 # Version and branding
-BANNER = r""" _      _                     __  __       _
-| |    (_)                   |  \/  |     | |
-| |     _ _ __  _   ___  __  | \  / | ___ | | ___
-| |    | | '_ \| | | \ \/ /  | |\/| |/ _ \| |/ _ \
-| |____| | | | | |_| |>  <   | |  | | (_) | |  __/
-|______|_|_| |_|\__,_/_/\_\  |_|  |_|\___/|_|\___|"""
+BANNER = """╦  ╦╔╗╔╦ ╦═╗ ╦╔╦╗╔═╗╦  ╔═╗
+║  ║║║║║ ║╔╩╦╝║║║║ ║║  ║╣
+╩═╝╩╝╚╝╚═╝╩ ╚═╩ ╩╚═╝╩═╝╚═╝"""
 PROJECT_URL = "https://github.com/4ndymcfly/linux-mole"
 TAGLINE = "Safe maintenance for Linux + Docker."
-VERSION = "1.3.1"
+VERSION = "1.4.0"
+
+# Colours, readable on dark and light terminals
+ACCENT = "#d97706"
+SOFT = "#0d9488"
 
 # Regular expressions
 _SIZE_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGTP]?i?B)?\s*$", re.IGNORECASE)

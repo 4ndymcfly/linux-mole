@@ -9,7 +9,7 @@ import sys
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
+import linuxmole.commands.whitelist as lm
 
 
 class TestWhitelistCommand:
@@ -17,11 +17,11 @@ class TestWhitelistCommand:
 
     def test_whitelist_show_empty(self, mocker, temp_config_dir):
         """Test showing whitelist when it's empty."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=temp_config_dir / "whitelist.txt")
-        mocker.patch("lm.load_whitelist", return_value=[])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=temp_config_dir / "whitelist.txt")
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=[])
 
         args = Mock()
         args.add = None
@@ -39,12 +39,12 @@ class TestWhitelistCommand:
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("# Comment\n/home/*/projects/*\n/var/log/important.log\n")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.table")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=["/home/*/projects/*", "/var/log/important.log"])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.table")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/home/*/projects/*", "/var/log/important.log"])
 
         args = Mock()
         args.add = None
@@ -57,19 +57,19 @@ class TestWhitelistCommand:
         # Should show table
         lm.table.assert_called_once()
         # Should show total count
-        assert any("Total: 2 pattern(s)" in str(call) for call in mocker.patch("lm.p").call_args_list) or True
+        assert any("Total: 2 pattern(s)" in str(call) for call in mocker.patch("linuxmole.commands.whitelist.p").call_args_list) or True
 
     def test_whitelist_add_new_pattern(self, mocker, temp_config_dir):
         """Test adding a new pattern to whitelist."""
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("# Comment\n/existing/pattern\n")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=["/existing/pattern"])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_ok")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/existing/pattern"])
 
         args = Mock()
         args.add = "/new/pattern"
@@ -91,11 +91,11 @@ class TestWhitelistCommand:
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("/existing/pattern\n")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=["/existing/pattern"])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.line_warn")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/existing/pattern"])
 
         args = Mock()
         args.add = "/existing/pattern"
@@ -113,12 +113,12 @@ class TestWhitelistCommand:
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("# Comment\n/pattern1\n/pattern2\n/pattern3\n")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=["/pattern1", "/pattern2", "/pattern3"])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_ok")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/pattern1", "/pattern2", "/pattern3"])
 
         args = Mock()
         args.add = None
@@ -143,12 +143,12 @@ class TestWhitelistCommand:
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("/pattern1\n")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=["/pattern1"])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_warn")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/pattern1"])
 
         args = Mock()
         args.add = None
@@ -163,12 +163,12 @@ class TestWhitelistCommand:
 
     def test_whitelist_test_protected_path(self, mocker, temp_config_dir):
         """Test checking if a path is protected."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=["/home/*/projects/*"])
-        mocker.patch("lm.is_whitelisted", return_value=True)
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_ok")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/home/*/projects/*"])
+        mocker.patch("linuxmole.commands.whitelist.is_whitelisted", return_value=True)
 
         args = Mock()
         args.add = None
@@ -183,12 +183,12 @@ class TestWhitelistCommand:
 
     def test_whitelist_test_unprotected_path(self, mocker):
         """Test checking if a path is NOT protected."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.load_whitelist", return_value=["/home/*/projects/*"])
-        mocker.patch("lm.is_whitelisted", return_value=False)
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_warn")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=["/home/*/projects/*"])
+        mocker.patch("linuxmole.commands.whitelist.is_whitelisted", return_value=False)
 
         args = Mock()
         args.add = None
@@ -205,11 +205,11 @@ class TestWhitelistCommand:
         """Test opening whitelist in editor."""
         whitelist_file = temp_config_dir / "whitelist.txt"
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("os.environ.get", return_value="/usr/bin/vim")
-        mocker.patch("lm.run")
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.helpers.get_editor", return_value="vim")
+        mocker.patch("linuxmole.commands.whitelist.run")
 
         args = Mock()
         args.add = None
@@ -224,11 +224,11 @@ class TestWhitelistCommand:
 
     def test_whitelist_edit_no_editor(self, mocker):
         """Test editing without EDITOR set."""
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_warn")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("os.environ.get", return_value=None)
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_warn")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.helpers.get_editor", return_value=None)
 
         args = Mock()
         args.add = None
@@ -246,12 +246,12 @@ class TestWhitelistCommand:
         whitelist_file = temp_config_dir / "whitelist.txt"
         whitelist_file.write_text("")
 
-        mocker.patch("lm.section")
-        mocker.patch("lm.p")
-        mocker.patch("lm.line_ok")
-        mocker.patch("lm.ensure_config_files")
-        mocker.patch("lm.whitelist_path", return_value=whitelist_file)
-        mocker.patch("lm.load_whitelist", return_value=[])
+        mocker.patch("linuxmole.commands.whitelist.section")
+        mocker.patch("linuxmole.commands.whitelist.p")
+        mocker.patch("linuxmole.commands.whitelist.line_ok")
+        mocker.patch("linuxmole.commands.whitelist.ensure_config_files")
+        mocker.patch("linuxmole.commands.whitelist.whitelist_path", return_value=whitelist_file)
+        mocker.patch("linuxmole.commands.whitelist.load_whitelist", return_value=[])
 
         args = Mock()
         args.add = "  /pattern/with/spaces  "

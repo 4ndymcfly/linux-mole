@@ -9,7 +9,8 @@ from pathlib import Path
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import lm
+import linuxmole.helpers as helpers
+import linuxmole.logging_setup as lm
 
 
 class TestLogging:
@@ -57,19 +58,21 @@ class TestRunWithLogging:
         """Test that dry run is logged."""
         with caplog.at_level(logging.DEBUG, logger="linuxmole"):
             lm.setup_logging(verbose=True)
-            lm.run(["echo", "test"], dry_run=True)
+            lm.logger.addHandler(caplog.handler)
+            helpers.run(["echo", "test"], dry_run=True)
 
         # Check logs were written (either in caplog or stderr)
-        assert caplog.text or True  # Log was written somewhere
+        assert "echo test" in caplog.text
 
     def test_run_logs_execution(self, mock_subprocess, caplog):
         """Test that execution is logged."""
         with caplog.at_level(logging.DEBUG, logger="linuxmole"):
             lm.setup_logging(verbose=True)
-            lm.run(["echo", "test"], dry_run=False)
+            lm.logger.addHandler(caplog.handler)
+            helpers.run(["echo", "test"], dry_run=False)
 
         # Check logs were written
-        assert caplog.text or True  # Log was written somewhere
+        assert "echo test" in caplog.text
 
 
 class TestCaptureWithLogging:
@@ -79,8 +82,9 @@ class TestCaptureWithLogging:
         """Test that capture logs the command."""
         with caplog.at_level(logging.DEBUG, logger="linuxmole"):
             lm.setup_logging(verbose=True)
+            lm.logger.addHandler(caplog.handler)
             mock_subprocess["check_output"].return_value = "output"
-            lm.capture(["echo", "test"])
+            helpers.capture(["echo", "test"])
 
         # Check logs were written
-        assert caplog.text or True  # Log was written somewhere
+        assert "echo test" in caplog.text

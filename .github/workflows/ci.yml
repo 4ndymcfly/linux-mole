@@ -38,7 +38,7 @@ jobs:
 
     - name: Run tests with coverage
       run: |
-        pytest --cov=linuxmole --cov-report=term-missing --cov-report=xml --cov-fail-under=14
+        pytest --cov=linuxmole --cov-report=term-missing --cov-report=xml --cov-fail-under=60
 
     - name: Display coverage summary
       if: matrix.python-version == '3.12'

@@ -5,13 +5,15 @@ CLI entry point and argument parser for LinuxMole.
 """
 
 from __future__ import annotations
+import os
 import sys
 import argparse
-from typing import List, Tuple, Optional
 
 from linuxmole.constants import VERSION, RICH, console
+if RICH:
+    from rich.markup import escape
 from linuxmole.logging_setup import setup_logging, logger
-from linuxmole.output import print_banner, print_header, p, line_warn
+from linuxmole.output import print_banner, print_header, p, section, line_ok, line_warn
 from linuxmole.helpers import clear_screen, which, is_root, run, maybe_reexec_with_sudo, confirm
 from linuxmole.interactive import interactive_simple
 from linuxmole.commands import (
@@ -33,60 +35,82 @@ from linuxmole.commands import (
 
 def print_help() -> None:
     """Print custom help message."""
-    print_banner(banner_style="bold cyan", url_style="blue")
+    print_banner()
 
-    def print_block(title: str, items: List[Tuple[str, str]], pad: Optional[int] = None) -> None:
-        p("")
-        p(title)
-        pad = (max(len(k) for k, _ in items) + 6) if pad is None and items else (pad or 0)
+    blocks = [
+        ("Look", [
+            ("lm", "interactive menu"),
+            ("lm status [system|docker]", "health, disks, processes, pending maintenance"),
+            ("lm analyze [PATH] [--tui]", "what takes up space"),
+        ]),
+        ("Clean", [
+            ("lm clean [system|docker]", "logs, caches, packages, containers, images"),
+            ("lm purge", "build folders in your projects (node_modules, target...)"),
+            ("lm installer", "downloaded installers (.deb, .iso, .zip...)"),
+        ]),
+        ("Change", [
+            ("lm uninstall PACKAGE", "remove an app (APT, Snap, Flatpak)"),
+            ("lm optimize", "rebuild databases, flush DNS, reset failed units"),
+        ]),
+        ("Settings", [
+            ("lm whitelist", "paths that must never be deleted"),
+            ("lm config", "show, edit or reset the settings"),
+            ("lm update", "update LinuxMole (pipx)"),
+            ("lm self-uninstall", "remove LinuxMole from this system"),
+        ]),
+        ("Options", [
+            ("--dry-run", "show what would be done, change nothing"),
+            ("--yes", "do not ask for confirmation"),
+            ("-v, --verbose", "detailed log"),
+            ("--log-file PATH", "write the log to a file"),
+            ("-V, --version", "show the version"),
+        ]),
+        ("Examples", [
+            ("lm clean --dry-run", "preview a full cleanup"),
+            ("lm clean docker --images unused", "only images no container uses"),
+            ("lm clean system --kernels --dry-run", "only old kernels"),
+            ("lm analyze /var --tui", "browse /var by size"),
+        ]),
+    ]
+    pad = max(len(k) for _, items in blocks for k, _ in items) + 2
+    for name, items in blocks:
+        section(name)
         for key, desc in items:
             if RICH and console is not None:
-                console.print(f"[blue]{key.ljust(pad)}[/blue]  {desc}", highlight=False)
+                console.print(f"  [bold]{escape(key.ljust(pad))}[/bold][dim]{desc}[/dim]", highlight=False)
             else:
-                p(f"{key.ljust(pad)}  {desc}")
-        p("")
-
-    commands = [
-        ("lm", "Main menu"),
-        ("lm status", "Full status (system + docker)"),
-        ("lm status system", "System status only"),
-        ("lm status docker", "Docker status only"),
-        ("lm clean", "Full cleanup (system + docker)"),
-        ("lm clean system", "System cleanup only"),
-        ("lm clean docker", "Docker cleanup only"),
-        ("lm analyze", "Analyze disk usage"),
-        ("lm purge", "Clean project build artifacts"),
-        ("lm installer", "Find and remove installer files"),
-        ("lm whitelist", "Show whitelist config"),
-        ("lm uninstall", "Remove LinuxMole from this system"),
-        ("lm --version", "Show version"),
-        ("lm update", "Update LinuxMole (pipx)"),
-    ]
-    pad = (max(len(k) for k, _ in commands) + 6) if commands else 0
-    print_block("COMMANDS", commands, pad=pad)
-
-    print_block("OPTIONS (clean only)", [
-        ("--dry-run", "Preview only, no actions executed"),
-        ("--yes", "Assume 'yes' for confirmations"),
-        ("-h, --help", "Show help"),
-    ], pad=pad)
+                p(f"  {key.ljust(pad)}{desc}")
     p("")
-    p("EXAMPLES")
-    p("  lm status")
-    p("  lm status --paths")
-    p("  lm status docker --top-logs 50")
-    p("  lm clean --containers --networks --images dangling --dry-run")
-    p("  lm clean docker --images unused --yes")
-    p("  lm clean docker --truncate-logs-mb 500 --dry-run")
-    p("  lm clean system --journal --tmpfiles --apt --dry-run")
-    p("  lm clean system --logs --logs-days 14 --dry-run")
-    p("  lm clean system --kernels --kernels-keep 2 --dry-run")
-    p("  lm analyze --path /var --top 15")
-    p("  lm purge")
-    p("  lm installer")
-    p("  lm whitelist")
-    p("  lm --version")
-    p("  lm update")
+    p("lm COMMAND --help shows every option of a command.")
+
+
+def inherit(parser: argparse.ArgumentParser) -> None:
+    """
+    Keep what was typed before the subcommand.
+
+    argparse copies the defaults of a subcommand over the values already read, so
+    "lm --dry-run clean" would forget --dry-run and clean for real.
+    """
+    for action in parser._actions:
+        if action.default is not argparse.SUPPRESS and action.option_strings:
+            action.default = argparse.SUPPRESS
+
+
+def self_uninstall(assume_yes: bool) -> None:
+    """Remove LinuxMole, whether it was installed with the script or with pipx."""
+    if not confirm("Uninstall LinuxMole?", assume_yes):
+        p("Cancelled.")
+        return
+    if os.path.isdir("/opt/linuxmole"):
+        if not is_root():
+            maybe_reexec_with_sudo("Root permissions are required to uninstall LinuxMole.")
+        run(["rm", "-rf", "/opt/linuxmole"], dry_run=False, check=False)
+        run(["rm", "-f", "/usr/local/bin/lm"], dry_run=False, check=False)
+        line_ok("LinuxMole removed. Your settings stay in ~/.config/linuxmole")
+    elif which("pipx"):
+        run(["pipx", "uninstall", "linuxmole"], dry_run=False, check=False)
+    else:
+        line_warn("Installation not found in /opt/linuxmole or pipx.")
 
 
 def main() -> None:
@@ -108,11 +132,11 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(
         prog="lm",
-        description="LinuxMole: safe maintenance for Ubuntu + Docker with structured output.",
+        description="LinuxMole: safe maintenance for Linux + Docker.",
         formatter_class=argparse.RawTextHelpFormatter,
     )
-    ap.add_argument("--dry-run", action="store_true", help="Preview only, no actions executed (clean only).")
-    ap.add_argument("--yes", action="store_true", help="Assume 'yes' for confirmations (clean only).")
+    ap.add_argument("--dry-run", action="store_true", help="Preview only, no actions executed.")
+    ap.add_argument("--yes", action="store_true", help="Assume 'yes' for confirmations.")
     ap.add_argument("-v", "--verbose", action="store_true", help="Enable verbose logging (DEBUG level).")
     ap.add_argument("--log-file", type=str, metavar="PATH", help="Write logs to specified file.")
 
@@ -202,17 +226,20 @@ def main() -> None:
 
     # Analyze command
     sp_analyze = sp.add_parser("analyze", help="Analyze disk usage.")
-    sp_analyze.add_argument("--path", default=".", help="Path to analyze.")
+    sp_analyze.add_argument("target", nargs="?", metavar="PATH", help="Path to analyze.")
+    sp_analyze.add_argument("--path", default=".", help="Same as PATH.")
     sp_analyze.add_argument("--top", type=int, default=10, help="Number of entries to show.")
     sp_analyze.add_argument("--tui", action="store_true", help="Launch interactive TUI (requires textual).")
 
     # Purge command
     sp_purge = sp.add_parser("purge", help="Clean project build artifacts.")
     sp_purge.add_argument("--paths", action="store_true", help="Show or edit purge paths.")
+    sp_purge.add_argument("--dry-run", action="store_true", help="Preview only, nothing is deleted.")
     sp_purge.add_argument("--yes", action="store_true", help="Assume 'yes' for confirmations.")
 
     # Installer command
     sp_installer = sp.add_parser("installer", help="Find and remove installer files.")
+    sp_installer.add_argument("--dry-run", action="store_true", help="Preview only, nothing is deleted.")
     sp_installer.add_argument("--yes", action="store_true", help="Assume 'yes' for confirmations.")
 
     # Whitelist management
@@ -230,8 +257,19 @@ def main() -> None:
     # Update command
     sp_update = sp.add_parser("update", help="Update LinuxMole (pipx).")
 
+    sp_self_uninstall.add_argument("--yes", action="store_true", help="Assume 'yes' for confirmations.")
+
+    for sub in (sp_status_docker, sp_clean_system, sp_clean_docker):
+        inherit(sub)
+    for sub in (sp_clean, sp_uninstall, sp_optimize, sp_purge, sp_installer, sp_self_uninstall):
+        for action in sub._actions:
+            if action.dest in ("dry_run", "yes"):
+                action.default = argparse.SUPPRESS
+
     # Parse arguments
     args = ap.parse_args()
+    if getattr(args, "target", None):
+        args.path = args.target
 
     # Setup logging
     setup_logging(
@@ -247,10 +285,8 @@ def main() -> None:
     clear_screen()
     print_header()
 
-    if args.cmd not in ("clean", "uninstall", "optimize") and (
-        getattr(args, 'dry_run', False) or getattr(args, 'yes', False)
-    ):
-        line_warn("--dry-run and --yes apply to clean, uninstall, and optimize only.")
+    if args.dry_run and args.cmd in ("self-uninstall", "update", "config", "whitelist"):
+        line_warn(f"--dry-run is not available for {args.cmd}. Nothing was done.")
         return
 
     if args.cmd == "status":
@@ -275,14 +311,7 @@ def main() -> None:
         cmd_uninstall_app(args)
 
     elif args.cmd == "self-uninstall":
-        if not is_root():
-            maybe_reexec_with_sudo("Root permissions are required to uninstall LinuxMole.")
-        if not confirm("Uninstall LinuxMole?", False):
-            p("Cancelled.")
-            return
-        run(["rm", "-rf", "/opt/linuxmole"], dry_run=False, check=False)
-        run(["rm", "-f", "/usr/local/bin/lm"], dry_run=False, check=False)
-        p("LinuxMole removed.")
+        self_uninstall(args.yes)
 
     elif args.cmd == "optimize":
         cmd_optimize(args)

@@ -11,7 +11,7 @@ import time
 from typing import List, Tuple, Optional
 from contextlib import contextmanager
 
-from linuxmole.constants import RICH, TEXTUAL, console, BANNER, PROJECT_URL, TAGLINE
+from linuxmole.constants import RICH, console, BANNER, PROJECT_URL, TAGLINE, VERSION, ACCENT, SOFT
 
 # Conditional imports for rich
 if RICH:
@@ -19,14 +19,27 @@ if RICH:
     from rich.text import Text
     from rich.table import Table
     from rich import box
+    from rich.columns import Columns
+    from rich.markup import escape
 
 
 def p(text: str = "") -> None:
-    """Print text with optional rich formatting."""
+    """Print plain text. Brackets are kept as they are, never read as markup."""
     if RICH:
-        console.print(text, highlight=False)
+        console.print(text, highlight=False, markup=False, soft_wrap=True)
     else:
         print(text)
+
+
+def _styled(markup: str, plain: str) -> None:
+    if RICH and console is not None:
+        console.print(markup, highlight=False)
+    else:
+        print(plain)
+
+
+def _esc(s: str) -> str:
+    return escape(s) if RICH else s
 
 
 def title(s: str) -> None:
@@ -37,101 +50,103 @@ def title(s: str) -> None:
         print(f"\n=== {s} ===")
 
 
-def print_banner(banner_style: Optional[str] = None, url_style: Optional[str] = None) -> None:
+def print_banner() -> None:
     """Print the LinuxMole banner."""
-    if RICH and console is not None and banner_style:
-        console.print(BANNER, style=banner_style, highlight=False)
+    p("")
+    if RICH and console is not None:
+        console.print(BANNER, style=ACCENT, highlight=False)
     else:
-        p(BANNER)
-    p("")
-    if RICH and console is not None and url_style:
-        console.print(PROJECT_URL, style=url_style, highlight=False)
-    else:
-        p(f"{PROJECT_URL}")
-    p("")
-    p(f"{TAGLINE}")
-    p("")
+        print(BANNER)
+    _styled(f"[dim]{TAGLINE}  {VERSION}[/dim]", f"{TAGLINE}  {VERSION}")
+    _styled(f"[dim]{PROJECT_URL}[/dim]", PROJECT_URL)
 
 
 def print_header() -> None:
     """Print the LinuxMole header."""
-    if RICH and console is not None:
-        console.print("LinuxMole", style="bold green", highlight=False)
-    else:
-        print("LinuxMole")
+    _styled(f"[bold {ACCENT}]LinuxMole[/bold {ACCENT}] [dim]{VERSION}[/dim]", f"LinuxMole {VERSION}")
 
 
 def section(s: str) -> None:
     """Print a section header."""
     if RICH and console is not None:
-        console.print(f"\n\n[bold cyan]● {s}[/bold cyan]")
-        console.rule("", style="bold cyan")
+        console.print()
+        console.rule(f"[bold {SOFT}]{_esc(s)}[/bold {SOFT}]", align="left", style="dim")
     else:
-        p(f"\n\n● {s}")
+        print(f"\n── {s} ──")
 
 
 def line_ok(s: str) -> None:
     """Print a success line."""
-    if RICH and console is not None:
-        console.print(f"[bold green]✓[/bold green] {s}", highlight=False)
-    else:
-        p(f"✓ {s}")
+    _styled(f"[bold green]✓[/bold green] {_esc(s)}", f"✓ {s}")
 
 
 def line_do(s: str) -> None:
     """Print an action line."""
-    if RICH and console is not None:
-        console.print(f"[cyan]→[/cyan] {s}", highlight=False)
-    else:
-        p(f"→ {s}")
+    _styled(f"[{SOFT}]•[/{SOFT}] {_esc(s)}", f"• {s}")
 
 
 def line_skip(s: str) -> None:
     """Print a skip line."""
-    if RICH and console is not None:
-        console.print(f"[dim]○ {s}[/dim]", highlight=False)
-    else:
-        p(f"○ {s}")
+    _styled(f"[dim]○ {_esc(s)}[/dim]", f"○ {s}")
 
 
 def line_warn(s: str) -> None:
     """Print a warning line."""
-    if RICH and console is not None:
-        console.print(f"[bold yellow]! {s}[/bold yellow]", highlight=False)
-    else:
-        p(f"! {s}")
+    _styled(f"[bold yellow]![/bold yellow] [yellow]{_esc(s)}[/yellow]", f"! {s}")
 
 
-def kv_table(title_str: str, rows: List[Tuple[str, str]]) -> None:
-    """Print a key-value table."""
-    if RICH:
-        t = Table(title=title_str, box=box.SIMPLE_HEAVY, show_header=False, title_style="bold")
-        t.add_column("Key", style="bold")
-        t.add_column("Value")
-        for k, v in rows:
-            t.add_row(k, v)
-        console.print(t)
-    else:
-        print(f"\n-- {title_str} --")
-        for k, v in rows:
-            print(f"{k}: {v}")
+def level_color(value: float, warn: float, bad: float) -> str:
+    """Green, yellow or red, depending on two limits."""
+    return "red" if value > bad else "yellow" if value > warn else "green"
 
 
-def table(title_str: str, headers: List[str], rows: List[List[str]]) -> None:
+def meter(label: str, pct: float, detail: str = "", width: int = 30, reverse: bool = False) -> None:
+    """Print a labelled bar. Full is bad (disk) unless reverse is set (health)."""
+    pct = max(0.0, min(100.0, pct))
+    filled = round(width * pct / 100)
+    full, rest = "█" * filled, "░" * (width - filled)
+    color = level_color(100 - pct, 20, 50) if reverse else level_color(pct, 75, 90)
+    _styled(
+        f"  [bold]{_esc(label):<8}[/bold] [{color}]{full}[/{color}][dim]{rest}[/dim] {pct:5.1f}%  [dim]{_esc(detail)}[/dim]",
+        f"  {label:<8} {full}{rest} {pct:5.1f}%  {detail}",
+    )
+
+
+def _rich_table(title_str: str, headers: List[str], rows: List[List]) -> "Table":
+    t = Table(title=title_str or None, box=box.SIMPLE, header_style="dim", title_style="bold",
+              title_justify="left", border_style="dim", pad_edge=False, padding=(0, 1))
+    for h in headers:
+        t.add_column(h, overflow="fold", justify="right" if h.endswith("%") or h == "Size" else "left")
+    for r in rows:
+        # Plain strings are shown as they are: file names may contain brackets
+        t.add_row(*(Text(c) if isinstance(c, str) else c for c in r))
+    return t
+
+
+def table(title_str: str, headers: List[str], rows: List[List]) -> None:
     """Print a formatted table."""
     if RICH:
-        t = Table(title=title_str, box=box.SIMPLE_HEAVY, header_style="bold", title_style="bold")
-        for h in headers:
-            t.add_column(h, overflow="fold")
-        for r in rows:
-            t.add_row(*r)
-        console.print(t)
+        console.print(_rich_table(title_str, headers, rows))
     else:
         print(f"\n-- {title_str} --")
         print(" | ".join(headers))
         print("-" * 80)
         for r in rows:
-            print(" | ".join(r))
+            print(" | ".join(str(c) for c in r))
+
+
+def tables(items: List[Tuple[str, List[str], List[List]]]) -> None:
+    """Print several tables side by side when they fit."""
+    if RICH:
+        console.print(Columns([_rich_table(*it) for it in items], padding=(0, 4)))
+    else:
+        for it in items:
+            table(*it)
+
+
+def kv_table(title_str: str, rows: List[Tuple[str, str]]) -> None:
+    """Print a key-value table."""
+    table(title_str, ["", ""], [[k, v] for k, v in rows])
 
 
 @contextmanager

@@ -79,10 +79,10 @@ def run(cmd: List[str], dry_run: bool, check: bool = False) -> subprocess.Comple
     printable = " ".join(shlex.quote(x) for x in cmd)
     if dry_run:
         logger.debug(f"[DRY-RUN] Would execute: {printable}")
-        p(f"[dry-run] {printable}")
+        p(f"  [dry-run] {printable}")
         return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
     logger.debug(f"Executing command: {printable}")
-    p(f"[run] {printable}")
+    p(f"  [run] {printable}")
     result = subprocess.run(cmd, check=check)
     logger.debug(f"Command completed with return code: {result.returncode}")
     return result

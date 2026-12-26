@@ -6,9 +6,9 @@ Status command implementations for LinuxMole.
 
 from __future__ import annotations
 import argparse
-import subprocess
+from typing import List, Optional
 
-from linuxmole.constants import RICH, console
+from linuxmole.constants import RICH
 from linuxmole.output import (
     section,
     p,
@@ -16,24 +16,16 @@ from linuxmole.output import (
     line_ok,
     line_skip,
     line_warn,
-    kv_table,
+    level_color,
+    meter,
     table,
+    tables,
     scan_status,
 )
-from linuxmole.helpers import (
-    capture,
-    which,
-    format_size,
-    now_str,
-    bar,
-    maybe_reexec_with_sudo,
-    is_root,
-    human_bytes,
-)
+from linuxmole.helpers import capture, which, format_size
 from linuxmole.system.metrics import (
     mem_usage_bytes,
     disk_usage_bytes,
-    mem_stats_bytes,
     cpu_usage_percent,
     disk_io_rate,
     net_io_rate,
@@ -45,338 +37,211 @@ from linuxmole.system.apt import (
     systemctl_failed_units,
     reboot_required,
 )
-from linuxmole.system.paths import du_size, analyze_paths
+from linuxmole.system.paths import du_bytes, analyze_paths
 from linuxmole.docker.inspect import (
     docker_available,
     docker_ps_all,
-    docker_images_all,
-    docker_volumes,
-    docker_system_df,
-    docker_builder_df,
+    docker_disk_usage,
     compute_unused_images,
     cap_imgs,
 )
-from linuxmole.docker.logs import docker_logs_dir_exists, can_read_docker_logs, stat_logs
+from linuxmole.docker.logs import can_read_docker_logs, stat_logs
+from linuxmole.docker.formatting import parse_journal_usage_bytes
+
+if RICH:
+    from rich.text import Text
+
+
+def health_score(*usages: Optional[float]) -> int:
+    """From 100 down: fewer points the fuller CPU, memory and disk are."""
+    score = 100
+    for pct in usages:
+        if pct is not None:
+            score -= 30 if pct > 90 else 15 if pct > 75 else 0
+    return max(0, score)
+
+
+def filesystems() -> List[List]:
+    """Real file systems: mount point, size, used, free, space % and inodes %."""
+    base = ["df", "--output=target,size,used,avail,pcent,ipcent", "-B1"]
+    skip = ["-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs", "-x", "efivarfs"]
+    out = ""
+    # Docker adds one overlay per container; inside a container it is the only disk
+    for extra in (["-x", "overlay"], []):
+        try:
+            out = capture(base + skip + extra)
+        except Exception:
+            continue
+        if len(out.splitlines()) > 1:
+            break
+    rows = []
+    for line in out.splitlines()[1:]:
+        parts = line.rsplit(None, 5)
+        if len(parts) == 6 and all(x.isdigit() for x in parts[1:4]):
+            rows.append([parts[0].strip(), *(format_size(int(x)) for x in parts[1:4]), *(x if x.strip("%-") else "-" for x in parts[4:])])
+    return rows
+
+
+def _percent_cell(value: str, warn: float, bad: float):
+    number = value.strip().rstrip("%")
+    if RICH and number.replace(".", "", 1).isdigit():
+        return Text(value, style=level_color(float(number), warn, bad))
+    return value
 
 
 def cmd_status_system(_: argparse.Namespace) -> None:
-    section("System status")
-    with scan_status("Scanning system..."):
-        rows = [("Timestamp", now_str())]
+    with scan_status("Reading the system..."):
         try:
-            rows.append(("Uptime", capture(["uptime", "-p"])))
+            uptime = capture(["uptime", "-p"])
         except Exception:
-            rows.append(("Uptime", "n/a"))
+            uptime = "n/a"
         try:
-            rows.append(("Load", capture(["cat", "/proc/loadavg"])))
-        except Exception:
-            rows.append(("Load", "n/a"))
-        mem_b = mem_usage_bytes()
-        disk_b = disk_usage_bytes("/")
-        mem_stats = mem_stats_bytes()
-    kv_table("Summary", rows)
-    if mem_b and disk_b:
-        mem_total, mem_used, _ = mem_b
-        disk_total, disk_used, disk_avail = disk_b
-        line_do(f"System: RAM {format_size(mem_used)}/{format_size(mem_total)} | Disk {format_size(disk_used)}/{format_size(disk_total)} | Free {format_size(disk_avail)}")
-
-    if mem_stats:
-        total, used, free, avail = mem_stats
-        table("Memory", ["Total", "Used", "Free", "Available"], [[
-            format_size(total), format_size(used), format_size(free), format_size(avail)
-        ]])
-
-    section("Health snapshot")
-    with scan_status("Scanning CPU/memory/disk..."):
+            with open("/proc/loadavg", encoding="utf-8") as f:
+                load = " ".join(f.read().split()[:3])
+        except OSError:
+            load = "n/a"
         cpu = cpu_usage_percent()
-        mem_b = mem_usage_bytes()
-        disk_b = disk_usage_bytes("/")
-    if cpu is not None:
-        line_do(f"CPU     {bar(cpu, 30)}  {cpu:5.1f}%")
-        p("")
-    else:
-        line_skip("CPU usage unavailable")
-        p("")
-    if mem_b:
-        total, used, _ = mem_b
-        pct = 0.0 if total == 0 else (used / total) * 100.0
-        line_do(f"Memory  {bar(pct, 30)}  {pct:5.1f}%   ({format_size(used)}/{format_size(total)})")
-        p("")
-    else:
-        line_skip("Memory usage unavailable")
-        p("")
-    if disk_b:
-        total, used, _ = disk_b
-        pct = 0.0 if total == 0 else (used / total) * 100.0
-        line_do(f"Disk    {bar(pct, 30)}  {pct:5.1f}%   ({format_size(used)}/{format_size(total)})")
-        p("")
-    else:
-        line_skip("Disk usage unavailable")
-        p("")
-
-    section("Health score")
-    score = 100
-    if cpu is not None:
-        if cpu > 90:
-            score -= 30
-        elif cpu > 75:
-            score -= 15
-    if mem_b:
-        total, used, _ = mem_b
-        pct = 0.0 if total == 0 else (used / total) * 100.0
-        if pct > 90:
-            score -= 30
-        elif pct > 80:
-            score -= 15
-    if disk_b:
-        total, used, _ = disk_b
-        pct = 0.0 if total == 0 else (used / total) * 100.0
-        if pct > 90:
-            score -= 30
-        elif pct > 85:
-            score -= 15
-    score = max(0, min(100, score))
-    if RICH and console is not None:
-        color = "green" if score >= 80 else "yellow" if score >= 50 else "red"
-        console.print(f"Health ● {score}", style=color, highlight=False)
-    else:
-        p(f"Health ● {score}")
-
-    section("Disk I/O")
-    with scan_status("Scanning disk I/O..."):
+        mem = mem_usage_bytes()
+        disk = disk_usage_bytes("/")
         io = disk_io_rate()
-    if io:
-        read_bps, write_bps = io
-        line_do(f"Read  {format_size(int(read_bps))}/s")
-        line_do(f"Write {format_size(int(write_bps))}/s")
-    else:
-        line_skip("Disk I/O unavailable")
-
-    section("Network")
-    with scan_status("Scanning network..."):
         net = net_io_rate()
-    if net:
-        rows = []
-        for iface, rx, tx in net[:5]:
-            rows.append([iface, f"{format_size(int(rx))}/s", f"{format_size(int(tx))}/s"])
-        table("Top interfaces", ["Iface", "Down", "Up"], rows)
-    else:
-        line_skip("Network I/O unavailable")
 
-    section("Disk")
-    with scan_status("Scanning disk..."):
-        try:
-            out = subprocess.check_output(["df", "-h", "-x", "tmpfs", "-x", "devtmpfs"], text=True)
-        except Exception:
-            out = ""
-    if out:
-        p(out)
-    else:
-        line_warn("Could not read df -h")
+    mem_pct = mem[1] / mem[0] * 100 if mem and mem[0] else None
+    disk_pct = disk[1] / disk[0] * 100 if disk and disk[0] else None
 
-    section("Inodes")
-    with scan_status("Scanning inodes..."):
-        try:
-            out = subprocess.check_output(["df", "-i", "-x", "tmpfs", "-x", "devtmpfs"], text=True)
-        except Exception:
-            out = ""
-    if out:
-        p(out)
-    else:
-        line_warn("Could not read df -i")
+    section("System")
+    line_do(f"{uptime}  ·  load {load}")
+    p("")
+    if cpu is not None:
+        meter("CPU", cpu)
+    if mem_pct is not None:
+        meter("Memory", mem_pct, f"{format_size(mem[1])} of {format_size(mem[0])}")
+    if disk_pct is not None:
+        meter("Disk", disk_pct, f"{format_size(disk[1])} of {format_size(disk[0])}, {format_size(disk[2])} free")
+    meter("Health", health_score(cpu, mem_pct, disk_pct), reverse=True)
 
-    section("Journald")
-    if which("journalctl"):
-        with scan_status("Scanning journald..."):
-            try:
-                out = capture(["journalctl", "--disk-usage"])
-            except Exception:
-                out = ""
-        if out:
-            line_do(f"Disk usage: {out}")
-        else:
-            line_warn("Could not read journald usage")
+    section("Activity")
+    if io:
+        line_do(f"Disk     read {format_size(int(io[0]))}/s  ·  write {format_size(int(io[1]))}/s")
     else:
-        line_skip("journalctl not available")
+        line_skip("Disk activity not available")
+    for iface, rx, tx in (net or [])[:4]:
+        line_do(f"{iface:<8} down {format_size(int(rx))}/s  ·  up {format_size(int(tx))}/s")
+    if net is None:
+        line_skip("Network activity not available")
 
-    section("System health")
-    with scan_status("Scanning failed units..."):
+    section("Disks")
+    rows = filesystems()
+    if rows:
+        table("", ["Mounted at", "Size", "Used", "Free", "Space %", "Inodes %"],
+              [r[:4] + [_percent_cell(r[4], 75, 90), _percent_cell(r[5], 75, 90)] for r in rows])
+    else:
+        line_warn("Could not read the file systems")
+
+    section("Processes")
+    headers = ["PID", "Command", "CPU %", "Mem %"]
+    lists = [(name, headers, rows) for name, rows in (
+        ("By CPU", top_processes("-%cpu", 5)), ("By memory", top_processes("-%mem", 5))) if rows]
+    if lists:
+        tables(lists)
+    else:
+        line_skip("Process list not available")
+
+    section("Maintenance")
+    with scan_status("Looking for pending maintenance..."):
         failed = systemctl_failed_units()
-    if failed is None:
-        line_skip("systemctl not available")
-    elif not failed:
-        line_ok("No failed units")
-    else:
-        line_warn(f"Failed units: {len(failed)}")
-        for unit in failed[:10]:
-            line_do(unit)
-        if len(failed) > 10:
-            line_do(f"... and {len(failed) - 10} more")
+        try:
+            journal = capture(["journalctl", "--disk-usage"]) if which("journalctl") else ""
+        except Exception:
+            journal = ""
+        journal_b = parse_journal_usage_bytes(journal)
+        apt_b = du_bytes("/var/cache/apt/archives")
+        orphans = apt_autoremove_count()
+        try:
+            kernels = kernel_cleanup_candidates()
+        except Exception:
+            kernels = []
 
-    section("Top processes")
-    cpu_top = top_processes("-%cpu", 5)
-    mem_top = top_processes("-%mem", 5)
-    if cpu_top:
-        table("Top CPU", ["PID", "Command", "CPU%", "MEM%"], cpu_top)
-    else:
-        line_skip("Top CPU not available")
-    if mem_top:
-        table("Top Memory", ["PID", "Command", "CPU%", "MEM%"], mem_top)
-    else:
-        line_skip("Top memory not available")
-
-    section("Packages")
-    with scan_status("Scanning APT cache..."):
-        apt_cache = du_size("/var/cache/apt/archives")
-    if apt_cache:
-        line_do(f"APT cache: {apt_cache}")
-    else:
-        line_skip("APT cache size not available")
-    with scan_status("Scanning autoremove candidates..."):
-        count = apt_autoremove_count()
-    if count is None:
-        line_skip("Autoremove count not available")
-    else:
-        line_do(f"Autoremove candidates: {count}")
-
-    section("Kernel")
-    with scan_status("Scanning kernels..."):
-        candidates = kernel_cleanup_candidates()
-    if candidates:
-        line_warn(f"Old kernels detected: {len(candidates)} (clean with --kernels)")
-        for pkg in candidates[:10]:
-            line_do(pkg)
-        if len(candidates) > 10:
-            line_do(f"... and {len(candidates) - 10} more")
-    else:
-        line_ok("No old kernels detected")
-
-    section("Reboot")
     if reboot_required():
-        line_warn("Reboot required")
+        line_warn("Restart required")
     else:
-        line_ok("No reboot required")
+        line_ok("No restart needed")
+    if failed is None:
+        line_skip("Services not available")
+    elif failed:
+        line_warn(f"{len(failed)} failed services: {', '.join(failed[:5])}{'...' if len(failed) > 5 else ''}")
+    else:
+        line_ok("No failed services")
+    if kernels:
+        line_warn(f"{len(kernels)} old kernels (lm clean system --kernels --dry-run)")
+    else:
+        line_ok("No old kernels")
+    if orphans:
+        line_warn(f"{orphans} packages no longer needed (lm uninstall --autoremove)")
+    elif orphans == 0:
+        line_ok("No unneeded packages")
+    if journal_b is not None:
+        line_do(f"System journal: {format_size(journal_b)}")
+    if apt_b is not None:
+        line_do(f"APT cache: {format_size(apt_b)}")
+
+
+def show_path_audit() -> None:
+    """Show duplicated and missing folders in PATH."""
+    section("PATH")
+    res = analyze_paths()
+    line_do(f"{len(res['entries'])} entries, {len(res['rc_hits'])} lines in shell settings")
+    for name, items in (("Duplicated", res["duplicates"]), ("Missing", res["missing"])):
+        if items:
+            line_warn(f"{name}: {', '.join(items[:10])}")
+        else:
+            line_ok(f"{name}: none")
+    for line in res["rc_hits"][:10]:
+        line_do(line)
 
 
 def cmd_status_all(args: argparse.Namespace) -> None:
     cmd_status_system(args)
     if getattr(args, "paths", False):
-        section("PATH audit")
-        with scan_status("Scanning PATH entries..."):
-            res = analyze_paths()
-        line_do(f"Entries: {len(res['entries'])}")
-        if res["duplicates"]:
-            line_warn(f"Duplicates: {len(res['duplicates'])}")
-            for pth in res["duplicates"][:10]:
-                line_do(pth)
-        else:
-            line_ok("No duplicates")
-        if res["missing"]:
-            line_warn(f"Missing directories: {len(res['missing'])}")
-            for pth in res["missing"][:10]:
-                line_do(pth)
-        else:
-            line_ok("No missing directories")
-        if res["rc_hits"]:
-            line_do(f"RC PATH entries: {len(res['rc_hits'])}")
-            for line in res["rc_hits"][:10]:
-                line_do(line)
-        else:
-            line_ok("No PATH entries found in rc files")
+        show_path_audit()
     cmd_docker_status(args)
-    section("Status summary")
-    rows = []
-    mem_b = mem_usage_bytes()
-    disk_b = disk_usage_bytes("/")
-    failed = systemctl_failed_units()
-    autoremove = apt_autoremove_count()
-    if mem_b:
-        total, used, _ = mem_b
-        rows.append(["Memory", f"{format_size(used)}/{format_size(total)}"])
-    if disk_b:
-        total, used, avail = disk_b
-        rows.append(["Disk", f"{format_size(used)}/{format_size(total)} | Free {format_size(avail)}"])
-    if failed is None:
-        rows.append(["Failed units", "n/a"])
-    else:
-        rows.append(["Failed units", str(len(failed))])
-    if autoremove is None:
-        rows.append(["Autoremove candidates", "n/a"])
-    else:
-        rows.append(["Autoremove candidates", str(autoremove)])
-    if reboot_required():
-        rows.append(["Reboot", "Required"])
-    else:
-        rows.append(["Reboot", "Not required"])
-    if docker_available():
-        try:
-            containers = docker_ps_all()
-            running = [c for c in containers if (c.get("State") or "").lower() == "running"]
-            images = docker_images_all()
-            volumes = docker_volumes()
-            rows.append(["Docker", f"{len(running)}/{len(containers)} running | {len(images)} images | {len(volumes)} volumes"])
-        except Exception:
-            rows.append(["Docker", "n/a"])
-    if rows:
-        table("Summary", ["Item", "Value"], rows)
 
 
 def cmd_docker_status(args: argparse.Namespace) -> None:
-    if not docker_available():
-        line_warn("Docker is not installed or not accessible.")
+    section("Docker")
+    if not which("docker"):
+        line_skip("Docker is not installed")
         return
-    if not is_root() and docker_logs_dir_exists() and not can_read_docker_logs():
-        maybe_reexec_with_sudo("Permissions are required to read Docker logs.")
+    if not docker_available():
+        line_warn("Docker is installed but does not answer. Is it running? Does your user have access? (try with sudo)")
+        return
 
-    with scan_status("Scanning Docker summary..."):
+    with scan_status("Reading Docker..."):
         containers = docker_ps_all()
-        running = [c for c in containers if (c.get("State") or "").lower() == "running"]
-        images = docker_images_all()
-        volumes = docker_volumes()
-    line_do(f"Docker: containers {len(running)}/{len(containers)} | images {len(images)} | volumes {len(volumes)}")
-
-    section("Docker system df")
-    with scan_status("Scanning Docker system df..."):
-        try:
-            out = docker_system_df()
-        except Exception:
-            out = ""
-    if out:
-        p(out)
-    else:
-        line_warn("Could not read docker system df")
-
-    section("Docker builder du")
-    with scan_status("Scanning Docker builder du..."):
-        try:
-            out = docker_builder_df()
-        except Exception:
-            out = ""
-    if out:
-        p(out)
-    else:
-        line_warn("Could not read docker builder du")
-
-    section("Dangling images")
-    with scan_status("Scanning images..."):
+        usage = docker_disk_usage()
         dangling, unused = compute_unused_images()
-    line_do(f"Dangling (orphaned layers): {len(dangling)}")
-    line_do(f"Unused (not used by any container): {len(unused)}")
-    if dangling:
-        table("Dangling images (top 20)", ["ID", "Repo", "Tag", "Size", "Age"], cap_imgs(dangling, 20))
-    if unused:
-        table("Unused images (top 20)", ["ID", "Repo", "Tag", "Size", "Age"], cap_imgs(unused, 20))
+    running = [c for c in containers if (c.get("State") or "").lower() == "running"]
+    line_do(f"{len(running)} of {len(containers)} containers running")
+    if usage:
+        table("", ["Type", "Total", "Active", "Size", "Reclaimable"],
+              [[str(d.get(k) or "0") for k in ("Type", "TotalCount", "Active", "Size", "Reclaimable")] for d in usage])
 
-    section("Docker logs")
-    if can_read_docker_logs():
-        with scan_status("Scanning Docker logs..."):
-            logs = stat_logs(top_n=args.top_logs)
-        if logs:
-            rows = []
-            for cid, lp, sz in logs:
-                rows.append([cid[:12], human_bytes(sz), str(lp)])
-            table(f"Docker logs (top {args.top_logs})", ["Container", "Size", "Path"], rows)
-        else:
-            line_ok("Nothing to show")
+    if dangling or unused:
+        rows = [["dangling", *r[:1], *r[3:]] for r in cap_imgs(dangling, 10)]
+        rows += [["unused", f"{r[1]}:{r[2]}", *r[3:]] for r in cap_imgs(unused, 10)]
+        table("Images no container uses", ["", "Image", "Size", "Created"], rows)
+        hidden = len(dangling) + len(unused) - len(rows)
+        if hidden > 0:
+            line_do(f"and {hidden} more")
     else:
-        line_warn("No permissions to read Docker logs")
+        line_ok("Every image is in use")
+
+    if can_read_docker_logs():
+        logs = stat_logs(top_n=args.top_logs)
+        names = {(c.get("ID") or "")[:12]: c.get("Names") or "" for c in containers}
+        if logs:
+            table("Container logs", ["Container", "Size"], [[names.get(cid[:12]) or cid[:12], format_size(sz)] for cid, _, sz in logs])
+        else:
+            line_ok("No container logs")
+    else:
+        line_skip("Container logs need administrator rights")

@@ -139,7 +139,7 @@ def save_config(config: Dict[str, Any]) -> bool:
             lines.append("")  # Empty line between sections
 
         config_path.write_text("\n".join(lines), encoding="utf-8")
-        logger.info(f"Saved config to {config_path}")
+        logger.debug(f"Saved config to {config_path}")
         return True
     except Exception as e:
         logger.error(f"Error saving config: {e}")

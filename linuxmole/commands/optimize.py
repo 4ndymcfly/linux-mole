@@ -131,8 +131,8 @@ def cmd_optimize(args: argparse.Namespace) -> None:
     if args.clear_cache:
         logger.warning("Clear cache flag enabled - this can cause temporary performance degradation")
         p("")
-        line_warn("⚠️  Clearing page cache can cause temporary system slowdown!")
-        line_warn("⚠️  This will drop clean caches and may impact running applications.")
+        line_warn("Clearing page cache can cause temporary system slowdown!")
+        line_warn("This will drop clean caches and may impact running applications.")
         p("")
 
         if confirm("Are you SURE you want to clear page cache?", False):
@@ -163,17 +163,17 @@ def cmd_optimize(args: argparse.Namespace) -> None:
     p("")
 
     # Confirm and execute
-    if not confirm("Proceed with optimization?", args.yes):
+    if not args.dry_run and not confirm("Proceed with optimization?", args.yes):
         p("Cancelled.")
         return
 
     # Check root permissions if needed
     needs_root = any(a.root for a in actions)
-    if needs_root and not is_root():
+    if needs_root and not is_root() and not args.dry_run:
         maybe_reexec_with_sudo("Root permissions required for system optimization.")
 
     # Execute actions
     exec_actions(actions, dry_run=args.dry_run)
 
     p("")
-    line_ok("System optimization completed")
+    line_ok("Dry run: nothing was changed" if args.dry_run else "System optimization completed")

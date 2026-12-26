@@ -93,8 +93,13 @@ fi
 # Verify Python version
 PY_VERSION=$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
 log "Python version: $PY_VERSION"
-if [[ $(echo "$PY_VERSION < 3.8" | bc -l) -eq 1 ]]; then
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
     error "Python 3.8 or higher is required (found $PY_VERSION)"
+fi
+if ! python3 -c 'import ensurepip' &> /dev/null; then
+    log "Installing python3-venv..."
+    apt-get update -qq || error "Failed to update package lists"
+    apt-get install -y python3-venv &>> "$INSTALL_LOG" || error "Failed to install python3-venv"
 fi
 
 # Step 2: Remove old installation if exists

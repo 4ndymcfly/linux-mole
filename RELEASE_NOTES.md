@@ -1,61 +1,20 @@
-# Release Notes - v1.3.1
+# LinuxMole 1.4.0
 
-## 🐛 Bug Fixes - TUI Terminal Compatibility
+**Update if you use dry run: in 1.3.1 it could delete files.**
 
-### Fixed Issues
+## Fixed
 
-- **Fixed TUI not opening in Kitty terminal**
-  - Corrected incorrect Binding syntax for up/down arrow keys
-  - Changed from tuple format to proper `Binding()` objects
-  - Resolves black screen issue in certain terminals
+- Dry-Run mode in the menu really deleted files in Purge and Installers.
+- `--dry-run` was ignored when written before the command (`lm --dry-run clean`) or before `system` / `docker` (`lm clean --dry-run system`).
+- `lm purge` and `lm installer` ended with an error after deleting.
+- Asking for one item also cleaned others: `lm clean --containers` cleaned the system too, and `lm clean system --kernels` cleaned everything except the kernels.
+- The Docker wizard suggested deleting volumes by default.
+- File names with brackets, and the `[run]` / `[dry-run]` labels, were not shown.
+- `install-linuxmole.sh` refused Python 3.10 and later.
 
-- **Fixed Enter key not working in Termius and other terminals**
-  - Added `on_data_table_row_selected()` event handler as fallback
-  - Provides alternative method for directory navigation
-  - Ensures Enter key works across different terminal implementations
+## New
 
-- **Improved navigation controls**
-  - Added right arrow (`→`) as alternative to Enter for entering directories
-  - Added left arrow (`←`) as alternative to Backspace for going to parent
-  - More intuitive and flexible navigation options
-
-- **Better path extraction from table rows**
-  - Improved markup cleanup logic
-  - Fixed issue with paths containing special characters
-  - Better fallback mechanism when row metadata is unavailable
-  - Correctly handles parent directory navigation
-
-- **Terminal detection and logging**
-  - Added terminal environment detection (`$TERM`, `$TERM_PROGRAM`)
-  - Improved debugging output for troubleshooting terminal issues
-  - Helps identify terminal compatibility problems
-
-### Technical Changes
-
-- Fixed `Binding()` objects in `BINDINGS` list (previously used tuples)
-- Enhanced `action_enter_directory()` with better error handling
-- Improved markup stripping in path name extraction
-- Added comprehensive terminal compatibility test script
-
-### New Navigation Keys
-
-| Action | Keys (all work) |
-|--------|-----------------|
-| Enter directory | `Enter`, `→` (right arrow) |
-| Parent directory | `Backspace`, `←` (left arrow), `Esc` |
-| Move cursor | `↑`, `↓` |
-| Refresh | `R` |
-| Delete | `D` (placeholder) |
-| Quit | `Q` |
-
-### Testing
-
-- Verified on Kitty terminal ✅
-- Verified on Termius terminal ✅
-- Added `test_tui_terminal.py` script for compatibility testing
-
----
-
-**Previous Release**: [v1.3.0 - ncdu-style TUI Disk Analyzer](https://github.com/4ndymcfly/linux-mole/releases/tag/v1.3.0)
-
-**Full Changelog**: https://github.com/4ndymcfly/linux-mole/compare/v1.3.0...v1.3.1
+- A cleaner look: compact status, a grouped menu and one summary with the risk of each item.
+- `lm analyze PATH`, and `--dry-run` for `lm purge` and `lm installer`.
+- Works when Docker is installed but not running.
+- 180 tests of the code that is actually shipped, with fake commands. Also run by hand on Ubuntu 24.04 with Docker 29.

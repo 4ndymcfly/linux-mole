@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="A mole coming out of a hole, under a terminal prompt">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#2dd4bf"/></linearGradient>
+    <clipPath id="c"><rect x="14" y="14" width="228" height="228" rx="52"/></clipPath>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="#14121f"/>
+  <path d="M44 52L60 66L44 80M72 82H94" fill="none" stroke="url(#g)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <g clip-path="url(#c)">
+    <ellipse cx="128" cy="206" rx="86" ry="20" fill="#0a0910"/>
+    <path d="M74 208V136C74 104 98 80 128 80S182 104 182 136V208Z" fill="#64748b"/>
+    <path d="M94 208V172C94 150 108 138 128 138S162 150 162 172V208Z" fill="#94a3b8"/>
+    <circle cx="106" cy="122" r="7" fill="#14121f"/><circle cx="150" cy="122" r="7" fill="#14121f"/>
+    <ellipse cx="128" cy="143" rx="15" ry="11" fill="#fb7185"/>
+    <path d="M104 152L80 147M104 160L82 163M152 152L176 147M152 160L174 163" stroke="#14121f" stroke-width="4" stroke-linecap="round"/>
+    <path d="M12 206C50 190 72 202 128 204S206 190 244 206V244H12Z" fill="#d97706"/>
+    <path d="M58 212C58 194 68 186 80 186S102 194 102 212ZM154 212C154 194 164 186 176 186S198 194 198 212Z" fill="#fda4af"/>
+    <path d="M73 212V200M87 212V200M169 212V200M183 212V200" stroke="#be5264" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="none" stroke="url(#g)" stroke-width="5"/>
+</svg>

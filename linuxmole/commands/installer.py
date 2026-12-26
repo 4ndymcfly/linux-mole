@@ -16,20 +16,21 @@ from linuxmole.system.paths import list_installer_files
 
 def cmd_installer(args: argparse.Namespace) -> None:
     """Clean up installer files (.deb, .rpm, .AppImage, etc.)."""
-    section("Installer")
+    section("Installer files")
+    dry_run = getattr(args, "dry_run", False)
     ensure_config_files()
     whitelist = load_whitelist()
     with scan_status("Scanning installer files..."):
         files = list_installer_files()
-    files = [(p, sz) for (p, sz) in files if not is_whitelisted(p, whitelist)]
+    files = [(path, sz) for path, sz in files if not is_whitelisted(path, whitelist)]
     if not files:
         line_ok("No installer files found")
         return
-    rows = [[os.path.basename(p), format_size(sz), p] for p, sz in files[:20]]
+    rows = [[os.path.basename(path), format_size(sz), path] for path, sz in files[:20]]
     table("Installer files (top 20)", ["Name", "Size", "Path"], rows)
-    if not confirm(f"Remove {len(files)} files?", args.yes):
+    if not dry_run and not confirm(f"Remove {len(files)} files?", args.yes):
         p("Cancelled.")
         return
-    for p, _ in files:
-        run(["rm", "-f", p], dry_run=False, check=False)
-    p("Installer cleanup completed.")
+    for path, _ in files:
+        run(["rm", "-f", path], dry_run=dry_run, check=False)
+    line_ok("Dry run: nothing was deleted" if dry_run else "Installer cleanup completed")
